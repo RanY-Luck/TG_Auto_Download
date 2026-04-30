@@ -1,0 +1,24 @@
+services:
+  tg-downloader:
+    image: tg-auto-downloader:latest
+    container_name: tg-downloader
+    ports:
+      - "7979:7979"
+    environment:
+      API_ID: "YOUR_API_ID"
+      API_HASH: "YOUR_API_HASH"
+      SESSION_FILE: "/data/session.session"
+      DOWNLOAD_DIR: "downloads"
+      PORT: "7979"
+      DEBUG_MOCK_MODE: "false"
+      WEB_USERNAME: "admin"
+      WEB_PASSWORD: "change_me"
+    volumes:
+      - ./downloads:/app/downloads
+      - tg_downloader_data:/data
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+volumes:
+  tg_downloader_data:
+

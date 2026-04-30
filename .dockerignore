@@ -1,0 +1,8 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+session.session
+tasks.db
+downloads/
+.env
