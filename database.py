@@ -168,6 +168,42 @@ def get_all_tasks():
     return tasks
 
 
+def recover_incomplete_tasks():
+    conn = _connect()
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT *
+        FROM download_tasks
+        WHERE status IN ('pending', 'preparing', 'downloading')
+        ORDER BY created_at ASC
+        """
+    )
+    rows = cursor.fetchall()
+
+    cursor.execute(
+        """
+        UPDATE download_tasks
+        SET status = 'pending', progress = 0, speed = '', error_msg = ''
+        WHERE status IN ('pending', 'preparing', 'downloading')
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    tasks = []
+    for row in rows:
+        task = dict(row)
+        task["media_info"] = json.loads(task["media_info"])
+        task["status"] = "pending"
+        task["progress"] = 0
+        task["speed"] = ""
+        task["error_msg"] = ""
+        tasks.append(task)
+    return tasks
+
+
 def clear_completed_tasks():
     conn = _connect()
     cursor = conn.cursor()

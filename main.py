@@ -1,4 +1,5 @@
 import asyncio
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 import os
 import queue
 import threading
@@ -8,7 +9,15 @@ from functools import wraps
 
 from flask import Flask, Response, jsonify, render_template, request
 
-from database import add_task, clear_all_tasks, get_all_tasks, init_db, update_task_progress, update_task_status
+from database import (
+    add_task,
+    clear_all_tasks,
+    get_all_tasks,
+    init_db,
+    recover_incomplete_tasks,
+    update_task_progress,
+    update_task_status,
+)
 from services import monitor_rules
 from services.monitor_runtime import MonitorRuntimeService
 from tg_client import download_media, init_client
@@ -21,6 +30,7 @@ init_db()
 DEBUG_MOCK_MODE = os.getenv("DEBUG_MOCK_MODE", "true").lower() == "true"
 DOWNLOAD_DIR = os.getenv("DOWNLOAD_DIR", "downloads")
 DOWNLOAD_CONCURRENCY = 2
+DOWNLOAD_TASK_TIMEOUT_SECONDS = 300
 DEFAULT_MONITOR_CATCHUP_LIMIT = 10
 DEFAULT_MONITOR_SAVE_TEMPLATE = "{channel}/{channel}_{date}_{message_id}{ext}"
 
@@ -174,26 +184,53 @@ async def _real_download_task(task_id, media_info, save_name):
     _log_download_event("failed", task_id=task_id, save_name=save_name, error="下载失败")
 
 
-def _download_worker():
+def _execute_download_task(task):
     from tg_client import run_async_in_thread
 
+    try:
+        if DEBUG_MOCK_MODE:
+            _mock_download_task(task["task_id"], task["media_info"], task["save_name"])
+            return
+
+        run_async_in_thread(
+            _real_download_task(task["task_id"], task["media_info"], task["save_name"]),
+            timeout=DOWNLOAD_TASK_TIMEOUT_SECONDS,
+        )
+    except FuturesTimeoutError:
+        error_message = f"下载超时，已超过 {DOWNLOAD_TASK_TIMEOUT_SECONDS} 秒"
+        update_task_status(task["task_id"], "failed", error_message)
+        _update_monitor_processed_status(task["media_info"], "failed", file_path=task["save_name"])
+        _log_download_event("failed", task_id=task["task_id"], save_name=task["save_name"], error=error_message)
+    except Exception as exc:
+        update_task_status(task["task_id"], "failed", str(exc))
+        _update_monitor_processed_status(task["media_info"], "failed", file_path=task["save_name"])
+        _log_download_event("failed", task_id=task["task_id"], save_name=task["save_name"], error=str(exc))
+
+
+def _download_worker():
     while True:
         task = download_queue.get()
         try:
-            if DEBUG_MOCK_MODE:
-                _mock_download_task(task["task_id"], task["media_info"], task["save_name"])
-            else:
-                run_async_in_thread(_real_download_task(task["task_id"], task["media_info"], task["save_name"]))
-        except Exception as exc:
-            update_task_status(task["task_id"], "failed", str(exc))
-            _update_monitor_processed_status(task["media_info"], "failed", file_path=task["save_name"])
-            _log_download_event("failed", task_id=task["task_id"], save_name=task["save_name"], error=str(exc))
+            _execute_download_task(task)
         finally:
             download_queue.task_done()
 
 
 for _ in range(DOWNLOAD_CONCURRENCY):
     threading.Thread(target=_download_worker, daemon=True).start()
+
+
+def restore_incomplete_download_tasks():
+    recovered_tasks = recover_incomplete_tasks()
+    for task in recovered_tasks:
+        task_payload = {
+            "task_id": task["id"],
+            "media_info": task["media_info"],
+            "save_name": task["save_name"],
+        }
+        _update_monitor_processed_status(task["media_info"], "queued", file_path=task["save_name"])
+        download_queue.put(task_payload)
+    return len(recovered_tasks)
 
 
 def _serialize_monitor_rule(rule):
@@ -415,6 +452,9 @@ def catchup_monitor_rule(rule_id):
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 7979))
+    restored_count = restore_incomplete_download_tasks()
+    if restored_count:
+        print(f"已恢复 {restored_count} 个未完成下载任务")
 
     if not DEBUG_MOCK_MODE:
         print("正在初始化 Telegram 客户端...")

@@ -1,4 +1,5 @@
 import asyncio
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 import os
 import threading
 from pathlib import Path
@@ -34,9 +35,13 @@ def start_telethon_loop(loop):
 threading.Thread(target=start_telethon_loop, args=(telethon_loop,), daemon=True).start()
 
 
-def run_async_in_thread(coro):
+def run_async_in_thread(coro, timeout=None):
     future = asyncio.run_coroutine_threadsafe(coro, telethon_loop)
-    return future.result()
+    try:
+        return future.result(timeout=timeout)
+    except FuturesTimeoutError:
+        future.cancel()
+        raise
 
 
 def normalize_target_reference(target_value):
