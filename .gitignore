@@ -6,4 +6,5 @@ __pycache__/
 session.session
 *.session-journal
 tasks.db
+tasks.db-*
 downloads/

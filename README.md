@@ -61,6 +61,7 @@
 | `API_ID` | 是 | 无 | Telegram 开发者平台提供的 `api_id` |
 | `API_HASH` | 是 | 无 | Telegram 开发者平台提供的 `api_hash` |
 | `SESSION_FILE` | 否 | `session.session` | 登录会话文件路径 |
+| `TELEGRAM_PROXY_URL` | 否 | 空（直连） | Telegram 代理 URL，支持 `socks5://`、`socks4://`、`http://`，需显式填写端口 |
 | `DOWNLOAD_DIR` | 否 | `downloads` | 下载目录 |
 | `PORT` | 否 | `7979` | Web 服务监听端口 |
 | `DEBUG_MOCK_MODE` | 否 | `true` | `true` 时不连接 Telegram，返回模拟解析和模拟下载 |
@@ -89,6 +90,42 @@ WEB_PASSWORD=change_me
 - `DOWNLOAD_DIR` 建议先用相对路径 `downloads`，最省事
 - 本地部署时，`SESSION_FILE=session.session` 即可
 - Docker 部署时，建议把 `SESSION_FILE` 设为 `/data/session.session`
+
+### Telegram 连接超时与代理
+
+如果启动时反复出现 `Attempt ... at connecting failed: TimeoutError` 或
+`Connection to Telegram failed 5 time(s)`，但浏览器可以访问 Telegram，
+请注意：**Telethon 不会自动使用 Windows 系统代理或浏览器代理**。
+网页能打开也不代表 Telegram 已连接，下载与监控仍然需要连接成功。
+
+先使用项目的 Python 环境安装/更新依赖：
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+然后在 `.env` 中设置本机代理实际监听的地址，例如：
+
+```env
+TELEGRAM_PROXY_URL=socks5://127.0.0.1:7897
+```
+
+- 保持 `DEBUG_MOCK_MODE=false`，重启 `python main.py` 后才会进行真实下载。
+- 支持 SOCKS5、SOCKS4 和 HTTP CONNECT 代理；用户名、密码中的特殊字符需 URL 编码。
+- 留空或不设置 `TELEGRAM_PROXY_URL` 时仍然直连，不改变原有部署行为。
+- 代理程序需要保持运行；代理端口变化时也要同步修改这项配置。
+- 依赖中的 `cryptg` 用于加速 Telegram 媒体加解密，避免没有本机 SSL 库时退回低速纯 Python 实现。
+- Docker 中 `127.0.0.1` 是容器自身，不是宿主机。请通过容器环境变量传入
+  容器可访问的代理地址（Docker Desktop 通常用 `host.docker.internal`），
+  并确保代理允许来自容器的连接；宿主机只监听回环地址的端口无法直接使用。
+
+### Windows 启动提示 WinError 10013
+
+如果出现“以一种访问权限不允许的方式做了一个访问套接字的尝试”，
+可运行 `netsh interface ipv4 show excludedportrange protocol=tcp` 检查系统保留端口。
+即使没有其他进程监听，保留范围内的端口也不能绑定。此时在 `.env` 设置
+另一个可用端口（例如 `PORT=17979`），重启后访问 `http://127.0.0.1:17979`；
+无需删除 Windows 的端口保留规则。具体端口应以当前机器的可用范围为准。
 
 ### 一个容易误解的点
 

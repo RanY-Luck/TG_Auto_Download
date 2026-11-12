@@ -2,3 +2,5 @@ Flask
 telethon
 aiosqlite
 python-dotenv
+python-socks[asyncio]
+cryptg

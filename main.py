@@ -30,7 +30,7 @@ init_db()
 DEBUG_MOCK_MODE = os.getenv("DEBUG_MOCK_MODE", "true").lower() == "true"
 DOWNLOAD_DIR = os.getenv("DOWNLOAD_DIR", "downloads")
 DOWNLOAD_CONCURRENCY = 2
-DOWNLOAD_TASK_TIMEOUT_SECONDS = 300
+DOWNLOAD_TASK_TIMEOUT_SECONDS = 1000
 DEFAULT_MONITOR_CATCHUP_LIMIT = 10
 DEFAULT_MONITOR_SAVE_TEMPLATE = "{channel}/{channel}_{date}_{message_id}{ext}"
 
@@ -452,15 +452,19 @@ def catchup_monitor_rule(rule_id):
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 7979))
-    restored_count = restore_incomplete_download_tasks()
-    if restored_count:
-        print(f"已恢复 {restored_count} 个未完成下载任务")
-
+    client_ready = DEBUG_MOCK_MODE
     if not DEBUG_MOCK_MODE:
         print("正在初始化 Telegram 客户端...")
         from tg_client import run_async_in_thread
 
-        if run_async_in_thread(init_client()):
-            run_async_in_thread(monitor_service.start())
+        client_ready = run_async_in_thread(init_client())
+
+    if client_ready:
+        restored_count = restore_incomplete_download_tasks()
+        if restored_count:
+            print(f"已恢复 {restored_count} 个未完成下载任务")
+
+        if not DEBUG_MOCK_MODE:
+            run_async_task(monitor_service.start())
 
     app.run(host="0.0.0.0", port=port, debug=False)

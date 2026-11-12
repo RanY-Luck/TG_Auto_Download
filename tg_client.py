@@ -8,6 +8,8 @@ from urllib.parse import urlparse
 from dotenv import load_dotenv
 from telethon import TelegramClient, events
 
+from services.telegram_proxy import parse_telegram_proxy_url
+
 
 load_dotenv()
 
@@ -19,6 +21,7 @@ client = TelegramClient(
     SESSION_FILE,
     API_ID,
     API_HASH,
+    proxy=parse_telegram_proxy_url(os.getenv("TELEGRAM_PROXY_URL")),
     device_model="TG Auto Downloader",
     system_version="Windows",
     app_version="1.0.0",
